@@ -1,0 +1,34 @@
+name: Verify formal proofs
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Lean toolchain
+        working-directory: lean
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y elan zstd
+          elan toolchain install "$(cat lean-toolchain)"
+          lean --version
+      - name: Fetch pinned mathlib and its release cache
+        working-directory: lean
+        run: |
+          lake update
+          lake exe cache get
+      - name: Build and check the axioms of the stated results
+        working-directory: lean
+        run: |
+          set -euo pipefail
+          lake build
+          printf '%s\n' 'import SixPointResult' '#print axioms SixEquality.sharp_bound_and_all_extremizers' > KernelAudit.lean
+          lake env lean KernelAudit.lean | tee audit.log
+          grep -Fx "'SixEquality.sharp_bound_and_all_extremizers' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
